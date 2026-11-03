@@ -1,5 +1,7 @@
+import { openReceipt } from "../../utils/receipts";
+import { isSuperAdmin } from "../../utils/auth";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Table,
   Form,
@@ -31,7 +33,6 @@ import { useDispatch, useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 
 import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
 
 import CustomModal from "../../components/CustomModal";
 import { formatDate } from "../../utils";
@@ -68,7 +69,6 @@ const Donate = () => {
   );
 
 
-  const user = JSON.parse(localStorage.getItem("user"));
 
 
   useEffect(() => {
@@ -207,126 +207,8 @@ const Donate = () => {
 
 
 
-  const downloadSlip = (item) => {
-
-
-    const pdf = new jsPDF();
-
-
-    pdf.setFillColor(
-      255,
-      193,
-      7
-    );
-
-    pdf.rect(
-      0,
-      0,
-      210,
-      35,
-      "F"
-    );
-
-
-    pdf.setFontSize(20);
-    pdf.text(
-      "Mangal Grah Mandir",
-      105,
-      15,
-      { align: "center" }
-    );
-
-
-    pdf.setFontSize(14);
-
-    pdf.text(
-      "Donation Receipt",
-      105,
-      25,
-      { align: "center" }
-    );
-
-
-
-    let y = 55;
-
-
-    const details = [
-
-      ["Receipt Number",
-        item.receipt_number],
-
-      ["Name",
-        item.name],
-
-      ["Amount",
-        `₹ ${item.amount}`],
-
-      ["Mobile",
-        item.mobile_no],
-
-      ["Email",
-        item.email],
-
-      ["Address",
-        item.address],
-
-      ["Date",
-        formatDate(new Date(item.createdAt))]
-
-    ];
-
-
-
-    details.forEach(([key, value]) => {
-
-
-      pdf.setFont(
-        "helvetica",
-        "bold"
-      );
-
-      pdf.text(
-        `${key}:`,
-        20,
-        y
-      );
-
-
-      pdf.setFont(
-        "helvetica",
-        "normal"
-      );
-
-
-      pdf.text(
-        String(value || ""),
-        70,
-        y
-      );
-
-
-      y += 12;
-
-    });
-
-
-
-    pdf.setFontSize(12);
-
-    pdf.text(
-      "Thank you for your valuable donation.",
-      105,
-      250,
-      { align: "center" }
-    );
-
-
-    pdf.save(
-      `${item.receipt_number}.pdf`
-    );
-
-  }
+  // Server-generated A4 receipt (same as the donor receives)
+  const downloadSlip = (item) => openReceipt("donate", item._id);
 
 
   const pageTotalAmount =
@@ -418,7 +300,7 @@ const Donate = () => {
 
         <Space>
 
-          <Tooltip title="Download slip">
+          <Tooltip title="Open A4 receipt (print / save)">
             <Button
               type="primary"
               icon={<DownloadOutlined />}
@@ -427,7 +309,7 @@ const Donate = () => {
           </Tooltip>
 
           {
-            user?.user?.role !== "subadmin" &&
+            isSuperAdmin() &&
 
             <Tooltip title="Delete donation">
               <Button

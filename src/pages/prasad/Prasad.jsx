@@ -1,3 +1,4 @@
+import { isSuperAdmin } from "../../utils/auth";
 import {
     TextField,
     Button,
@@ -94,7 +95,7 @@ const Prasad = () => {
     
     const handleGenerateReport = async () => {
         try {
-            const response = await axios.get(`${base_booking_url2}/prasad/download-receipt-pdf`, {
+            const response = await axios.get(`${base_booking_url2}booking/analytic`, {
                 params: filters,
                 responseType: 'blob',
                 ...config
@@ -120,9 +121,9 @@ const Prasad = () => {
     useEffect(() => {
         const fetchBookings = async () => {
             try {
-                const response = await axios.get(`${base_booking_url2}/prasad/`, config);
-                setBookings(response.data.bookings);
-                setTotalBookings(response.data.totalBookings);
+                const response = await axios.get(`${base_booking_url2}booking/viewAll`, config);
+                setBookings(response.data.data || response.data.bookings || []);
+                setTotalBookings(response.data.totalBookings || response.data.total || 0);
             } catch (err) {
                 setError(err.response?.data?.message || "Error fetching bookings");
             }
@@ -132,7 +133,7 @@ const Prasad = () => {
 
     const handleDelete = async (id) => {
         try {
-            await axios.delete(`${base_booking_url2}/prasad/${id}`, config);
+            await axios.delete(`${base_booking_url2}booking/${id}`, config);
             setBookings(bookings.filter((booking) => booking._id !== id));
             setTotalBookings(totalBookings - 1);
             window.location.reload();  // This will reload the page
@@ -143,7 +144,7 @@ const Prasad = () => {
 
     const downloadBookingPDF = async (id) => {
         try {
-            const response = await axios.get(`${base_booking_url2}/prasad/${id}/download`, {
+            const response = await axios.get(`${base_booking_url2}booking/${id}/download`, {
                 responseType: "blob",
             });
             const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -176,7 +177,7 @@ const Prasad = () => {
     const handleCreateBooking = async () => {
         try {
           // Step 1: Create the booking
-          const response = await axios.post(`${base_booking_url2}/prasad/create`, newBooking, config);
+          const response = await axios.post(`${base_booking_url2}booking/create`, newBooking, config);
           const createdBooking = response.data.booking;
       
           // Update booking state
@@ -197,7 +198,7 @@ const Prasad = () => {
           setError("");
       
           // Step 2: Fetch the PDF
-          const pdfResponse = await axios.get(`${base_booking_url2}/prasad/${createdBooking._id}/download`, {
+          const pdfResponse = await axios.get(`${base_booking_url2}booking/${createdBooking._id}/download`, {
             responseType: "blob",
           });
       
@@ -248,9 +249,9 @@ const Prasad = () => {
 
         try {
             setError("");
-            const response = await axios.get(`${base_booking_url2}/prasad`, { params, ...config });
-            setBookings(response.data.bookings || []);
-            setTotalBookings(response.data.totalBookings || 0);
+            const response = await axios.get(`${base_booking_url2}booking/viewAll`, { params, ...config });
+            setBookings(response.data.data || response.data.bookings || []);
+            setTotalBookings(response.data.totalBookings || response.data.total || 0);
         } catch (err) {
             setBookings([]);
             setTotalBookings(0);
@@ -444,9 +445,9 @@ const Prasad = () => {
                         <Typography variant="h6">
                             Total Bookings: {bookings.length}
                         </Typography>
-                        <Typography variant="h6">
+                        {isSuperAdmin() && (<Typography variant="h6">
                             Grand Total Amount: ₹{totalAmount.toLocaleString()}
-                        </Typography>
+                        </Typography>)}
                     </Box>
         
                      {/* Download Excel */}

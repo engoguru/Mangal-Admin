@@ -10,7 +10,7 @@ const getUsers = async () => {
 };
 
 const deleteUser = async (id) => {
-    const response = await axios.delete(`${base_booking_url2}/users/delete/${id}`, config);
+    const response = await axios.delete(`${base_booking_url2}user/${id}`, config);
     return response.data;
   };
 

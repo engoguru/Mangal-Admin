@@ -1,3 +1,4 @@
+import { isSuperAdmin } from "../../utils/auth";
 
 import React, { useEffect, useState } from "react";
 import moment from "moment";
@@ -284,6 +285,8 @@ const UserwiseReport = () => {
               </div>
             </div>
 
+            {isSuperAdmin() && (
+
             <div className="col-6 col-md-3">
               <div className="card shadow-sm border-0 h-100">
                 <div className="card-body d-flex justify-content-between align-items-center">
@@ -297,6 +300,8 @@ const UserwiseReport = () => {
                 </div>
               </div>
             </div>
+
+            )}
 
             <div className="col-6 col-md-3">
               <div className="card shadow-sm border-0 h-100">
@@ -426,7 +431,7 @@ const UserwiseReport = () => {
                       <th>Booked By</th>
                       <th>Total Booking</th>
                       <th>Abhishek Type</th>
-                      <th className="text-end">Amount</th>
+                      {isSuperAdmin() && <th className="text-end">Amount</th>}
                     </tr>
                   </thead>
 
@@ -443,7 +448,7 @@ const UserwiseReport = () => {
                             </span>
                           ))}
                         </td>
-                        <td className="text-end fw-semibold">₹{user.totalAmount}</td>
+                        {isSuperAdmin() && <td className="text-end fw-semibold">₹{user.totalAmount}</td>}
                       </tr>
                     ))}
                   </tbody>

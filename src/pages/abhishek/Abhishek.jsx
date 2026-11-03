@@ -1,3 +1,8 @@
+import PropTypes from "prop-types";
+import { openReceipt, resendWhatsapp, WHATSAPP_STATUS } from "../../utils/receipts";
+import { MdPrint } from "react-icons/md";
+import { FaWhatsapp } from "react-icons/fa";
+import { isSuperAdmin } from "../../utils/auth";
 
 // import {
 //   Table,
@@ -615,7 +620,21 @@ const getStatusApiUrl = (id) => {
   return `${baseUrl}/qr/verify/${encodeURIComponent(QR_TYPE)}/${encodeURIComponent(id)}`;
 };
 
-const Abhishek = () => {
+// Every ritual stored in the abhishek collection (names as saved by the backend, config/rituals.js)
+const RITUAL_TYPES = [
+  "Abhishek",
+  "Panchamrit Abhishek",
+  "Nitya Prabhat Shri Mangal Abhishek",
+  "Independent Special Abhishek",
+  "Hawanatmak Shanti",
+  "Bhomyag",
+  "laghu bhaum yog",
+  "maha bhaum yag",
+  "Sugam Darshan",
+];
+
+/** fixedType: show only one ritual (used by the per-ritual pages in the sidebar) */
+const Abhishek = ({ fixedType = "", title = "Abhishek Dashboard" }) => {
   const dispatch = useDispatch();
 
   const [form] = Form.useForm();
@@ -628,13 +647,12 @@ const Abhishek = () => {
 
   const [search, setSearch] = useState("");
 
-  const [typeOfAbhishek, setTypeOfAbhishek] = useState("");
+  const [typeOfAbhishek, setTypeOfAbhishek] = useState(fixedType);
 
   const [statusUpdatingId, setStatusUpdatingId] = useState(null);
 
   const abhState = useSelector((state) => state.abhishek.abhishek);
 
-  const user = JSON.parse(localStorage.getItem("user"));
 
   const data = abhState?.data || [];
 
@@ -799,24 +817,52 @@ const Abhishek = () => {
     },
 
     {
+      title: "WhatsApp",
+      width: 120,
+      render: (_, record) => {
+        const st = WHATSAPP_STATUS[record.whatsappStatus];
+        return st ? (
+          <Tooltip title={record.whatsappError || (record.whatsappSentAt ? `Sent ${formatDate(record.whatsappSentAt)}` : "")}>
+            <Tag color={st.color}>{st.label}</Tag>
+          </Tooltip>
+        ) : (
+          <Tag>—</Tag>
+        );
+      },
+    },
+
+    {
       title: "Action",
       fixed: "right",
-      width: 80,
+      width: 140,
 
-      render: (_, record) =>
-        user?.admin?.role !== "subadmin" && (
-          <Tooltip title="Delete">
+      render: (_, record) => (
+        <Space size={2}>
+          <Tooltip title="A4 receipt (print / save)">
+            <Button type="text" icon={<MdPrint size={18} />} onClick={() => openReceipt("abhishek", record._id)} />
+          </Tooltip>
+          <Tooltip title="Resend WhatsApp receipt">
             <Button
-              danger
               type="text"
-              icon={<AiFillDelete size={18} />}
-              onClick={() => {
-                setAbhId(record._id);
-                setOpen(true);
-              }}
+              icon={<FaWhatsapp size={17} color="#16a34a" />}
+              onClick={async () => { if (await resendWhatsapp("abhishek", record._id)) fetchList(); }}
             />
           </Tooltip>
-        ),
+          {isSuperAdmin() && (
+            <Tooltip title="Delete">
+              <Button
+                danger
+                type="text"
+                icon={<AiFillDelete size={18} />}
+                onClick={() => {
+                  setAbhId(record._id);
+                  setOpen(true);
+                }}
+              />
+            </Tooltip>
+          )}
+        </Space>
+      ),
     },
   ];
 
@@ -845,7 +891,7 @@ const Abhishek = () => {
   const resetSearch = () => {
     form.resetFields();
     setSearch("");
-    setTypeOfAbhishek("");
+    setTypeOfAbhishek(fixedType);
     setPage(1);
   };
 
@@ -885,7 +931,7 @@ const Abhishek = () => {
       <Row justify="space-between" align="middle" wrap gutter={[16, 16]}>
         <Col>
           <Title level={3} style={{ marginBottom: 0 }}>
-            Abhishek Dashboard
+            {title}
           </Title>
           <Text type="secondary">Bookings, collections and monthly trends</Text>
         </Col>
@@ -918,6 +964,8 @@ const Abhishek = () => {
           </Card>
         </Col>
 
+        {isSuperAdmin() && (
+
         <Col xs={24} sm={12}>
           <Card size="small" bordered style={{ borderRadius: 10 }}>
             <Space align="center" size={16}>
@@ -934,6 +982,8 @@ const Abhishek = () => {
             </Space>
           </Card>
         </Col>
+
+        )}
       </Row>
 
       {/* Monthly chart */}
@@ -953,15 +1003,15 @@ const Abhishek = () => {
               <YAxis />
               <ChartTooltip
                 formatter={(value, name) =>
-                  name === "amount"
+                  name === "Amount"
                     ? [`₹${Number(value).toLocaleString()}`, "Amount"]
                     : [value, "Count"]
                 }
               />
               <Legend />
               <Bar
-                dataKey="amount"
-                name="Amount"
+                dataKey={isSuperAdmin() ? "amount" : "count"}
+                name={isSuperAdmin() ? "Amount" : "Bookings"}
                 fill="#1677ff"
                 radius={[4, 4, 0, 0]}
               />
@@ -987,22 +1037,21 @@ const Abhishek = () => {
             />
           </Form.Item>
 
-          <Form.Item>
-            <Select
-              style={{ width: 220 }}
-              placeholder="Filter by type"
-              allowClear
-              onChange={(value) => {
-                setTypeOfAbhishek(value || "");
-                setPage(1);
-              }}
-            >
-              <Select.Option value="Abhishek">Abhishek</Select.Option>
-              <Select.Option value="Panchamrit Abhishek">
-                Panchamrit Abhishek
-              </Select.Option>
-            </Select>
-          </Form.Item>
+          {!fixedType && (
+            <Form.Item>
+              <Select
+                style={{ width: 260 }}
+                placeholder="Filter by type"
+                allowClear
+                value={typeOfAbhishek || undefined}
+                onChange={(value) => {
+                  setTypeOfAbhishek(value || "");
+                  setPage(1);
+                }}
+                options={RITUAL_TYPES.map((t) => ({ value: t, label: t.replace(/\b\w/g, (c) => c.toUpperCase()) }))}
+              />
+            </Form.Item>
+          )}
 
           <Form.Item>
             <Space>
@@ -1064,5 +1113,7 @@ const Abhishek = () => {
     </Card>
   );
 };
+
+Abhishek.propTypes = { fixedType: PropTypes.string, title: PropTypes.string };
 
 export default Abhishek;

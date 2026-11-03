@@ -1,3 +1,6 @@
+import { openReceipt, resendWhatsapp, WHATSAPP_STATUS } from "../../utils/receipts";
+import { FaWhatsapp } from "react-icons/fa";
+import { isSuperAdmin } from "../../utils/auth";
 
 
 // import React, { useEffect, useState } from "react";
@@ -2593,39 +2596,7 @@ const BookingDashboard = () => {
         }
     };
 
-    const downloadBookingPDF = async (id) => {
-        try {
-            const response = await axios.get(
-                `${base_booking_url2}booking/${id}/download`,
-                {
-                    ...config,
-                    responseType: "blob",
-                }
-            );
-
-            const blob = new Blob([response.data], {
-                type: "application/pdf",
-            });
-
-            const url = window.URL.createObjectURL(blob);
-
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `${id}_Booking.pdf`;
-
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            window.URL.revokeObjectURL(url);
-        } catch (err) {
-            console.error("Download error:", err);
-            setError(
-                err.response?.data?.message ||
-                "Failed to download booking!"
-            );
-        }
-    };
+    // Receipts open via openReceipt() (utils/receipts.js) — same A4 PDF as WhatsApp
 
     const downloadExcel = () => {
         const data = bookings?.map((booking) => ({
@@ -2755,7 +2726,6 @@ const BookingDashboard = () => {
         bookings.length > rowsPerPage
             ? bookings.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
             : bookings;
-    const isSubadmin = getTokenFromLocalStorage?.admin?.role === "subadmin";
 
     return (
         <Box sx={{ p: { xs: 2, md: 4 }, backgroundColor: "#f5f6fa", minHeight: "100vh" }}>
@@ -2974,6 +2944,7 @@ const BookingDashboard = () => {
                         </CardContent>
                     </Card>
                 </Grid>
+                {isSuperAdmin() && (
                 <Grid item xs={12} sm={6} md={4}>
                     <Card elevation={2}>
                         <CardContent sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -2987,6 +2958,7 @@ const BookingDashboard = () => {
                         </CardContent>
                     </Card>
                 </Grid>
+                )}
                 <Grid item xs={12} sm={6} md={4}>
                     <Card elevation={2}>
                         <CardContent sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -3052,6 +3024,7 @@ const BookingDashboard = () => {
                                             "Payment Status",
                                             "Status",
                                             "Created At",
+                                            "WhatsApp",
                                             "Actions",
                                         ].map((head) => (
                                             <TableCell key={head} sx={{ fontWeight: 700, fontSize: 11, whiteSpace: "nowrap" }}>
@@ -3085,13 +3058,28 @@ const BookingDashboard = () => {
                                             </TableCell>
                                             <TableCell>{moment(b?.createdAt).format("DD MMM YY")}</TableCell>
                                             <TableCell>
+                                                <Tooltip title={b?.whatsappError || ""}>
+                                                    <Chip
+                                                        size="small"
+                                                        variant="outlined"
+                                                        label={WHATSAPP_STATUS[b?.whatsappStatus]?.label || "—"}
+                                                        color={{ success: "success", error: "error", processing: "info" }[WHATSAPP_STATUS[b?.whatsappStatus]?.color] || "default"}
+                                                    />
+                                                </Tooltip>
+                                            </TableCell>
+                                            <TableCell>
                                                 <Stack direction="row" spacing={0.5}>
-                                                    <Tooltip title="Download receipt PDF">
-                                                        <IconButton size="small" color="primary" onClick={() => downloadBookingPDF(b?._id)}>
+                                                    <Tooltip title="A4 receipt (print / save)">
+                                                        <IconButton size="small" color="primary" onClick={() => openReceipt("booking", b?._id)}>
                                                             <FaCloudDownloadAlt size={16} />
                                                         </IconButton>
                                                     </Tooltip>
-                                                    {!isSubadmin && (
+                                                    <Tooltip title="Resend WhatsApp receipt">
+                                                        <IconButton size="small" sx={{ color: "#16a34a" }} onClick={() => resendWhatsapp("booking", b?._id)}>
+                                                            <FaWhatsapp size={16} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                    {isSuperAdmin() && (
                                                         <Tooltip title="Delete booking">
                                                             <IconButton size="small" color="error" onClick={() => handleDelete(b?._id)}>
                                                                 <MdDelete size={16} />

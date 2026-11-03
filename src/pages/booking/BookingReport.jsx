@@ -1,3 +1,4 @@
+import { isSuperAdmin } from "../../utils/auth";
 
 import React, { useEffect, useState } from "react";
 import axios from "axios";
@@ -364,6 +365,8 @@ const BookingReport = () => {
               </div>
             </div>
 
+            {isSuperAdmin() && (
+
             <div className="col-md-4">
               <div className="card shadow-sm border-0 h-100">
                 <div className="card-body d-flex justify-content-between align-items-center">
@@ -377,6 +380,8 @@ const BookingReport = () => {
                 </div>
               </div>
             </div>
+
+            )}
 
             <div className="col-md-4">
               <div className="card shadow-sm border-0 h-100">

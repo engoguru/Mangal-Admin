@@ -2,6 +2,8 @@ import axios from 'axios';
 import { base_booking_url2,  } from '../../utils/base_url';
 import { config } from '../../utils/axiosconfig';
 
+const base_url = base_booking_url2.replace(/\/$/, "");
+
 // const getAllDonate = async () => {
 //   // base_booking_url2
 //   const response = await axios.get(`${base_booking_url2}donate/all`, config);
@@ -17,7 +19,7 @@ const getAllDonate = async ({ page = 1, limit = 10, search = "" }) => {
 };
   
 const searchDonate = async (query) => {
-  const response = await axios.get(`${base_url}/donate/search`, { params: query });
+  const response = await axios.get(`${base_url}/donate/all`, { ...config, params: query });
   return response.data;
 };
 
@@ -27,7 +29,8 @@ const deleteDonate = async (id) => {
 };
 
 const getSingleDonate = async (id) => {
-  const response = await axios.get(`${base_url}/donate/single/${id}`, config);
+  // There is no single-donation endpoint: look it up in the list
+  const response = await axios.get(`${base_url}/donate/all`, { ...config, params: { search: id, limit: 1 } });
   return response.data;
 };
   

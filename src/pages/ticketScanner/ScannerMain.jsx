@@ -752,7 +752,7 @@
 // //                   <div className="border rounded p-3 h-100">
 
 // //                     <div className="text-muted small">
-// //                       Mobile Number
+// //                       WhatsApp Number
 // //                     </div>
 
 // //                     <div className="fw-semibold">
@@ -2469,7 +2469,7 @@
 //             <div className="row g-3">
 //               {field("Visitor Name", booking.name)}
 //               {field(
-//                 "Mobile Number",
+//                 "WhatsApp Number",
 //                 booking.mobile_no || booking.phone
 //               )}
 //               {field("Email", booking.email)}
@@ -3248,7 +3248,7 @@
 
 //             <div className="row g-3">
 //               {field("Visitor Name", pickName(booking))}
-//               {field("Mobile Number", pickMobile(booking))}
+//               {field("WhatsApp Number", pickMobile(booking))}
 //               {field("Email", pickEmail(booking))}
 //               {field("Booking ID", booking._id || booking.qrId)}
 //             </div>
@@ -4062,7 +4062,7 @@
 
 //             <div className="row g-3">
 //               {field("Visitor Name", pickName(booking))}
-//               {field("Mobile Number", pickMobile(booking))}
+//               {field("WhatsApp Number", pickMobile(booking))}
 //               {field("Email", pickEmail(booking))}
 //               {field("Booking ID", booking._id || booking.qrId)}
 //             </div>
@@ -4893,7 +4893,7 @@ function ScannerMain() {
 
             <div className="row g-3">
               {field("Visitor Name", pickName(booking))}
-              {field("Mobile Number", pickMobile(booking))}
+              {field("WhatsApp Number", pickMobile(booking))}
               {field("Email", pickEmail(booking))}
               {field("Booking ID", booking._id || booking.qrId)}
               {booking.address && field("Address", booking.address)}
