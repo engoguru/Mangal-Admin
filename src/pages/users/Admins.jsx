@@ -12,6 +12,11 @@ import { PageHeader } from "../../components/ui/DashboardKit";
 import { dateTime, timeAgo } from "../../components/ui/format";
 
 const EMPTY = { username: "", email: "", phone: "", role: "admin", password: "" };
+const ROLE_HELP = {
+  superadmin: "Full access incl. amounts, data downloads, admins & activity log",
+  admin: "Bookings, prasad, scanning & reports · no amounts, downloads or admin tools",
+  gate: "View bookings and check in today's tickets only",
+};
 const initials = (name = "") => name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "A";
 
 const validate = (f, isNew) => {
@@ -50,7 +55,7 @@ const AdminDialog = ({ open, editing, onClose, onSaved }) => {
     try {
       if (isNew) {
         await api.post("user/register", { ...form, email: form.email.trim().toLowerCase(), phone: Number(form.phone) });
-        toast.success("Admin created");
+        toast.success(`${roleLabel(form.role)} created`);
       } else {
         const body = { username: form.username.trim(), phone: Number(form.phone), role: form.role };
         if (form.password) body.password = form.password;
@@ -68,13 +73,14 @@ const AdminDialog = ({ open, editing, onClose, onSaved }) => {
 
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: 4 } }}>
-      <DialogTitle sx={{ fontWeight: 700 }}>{isNew ? "Add admin" : `Edit ${editing?.username}`}</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 700 }}>{isNew ? "Add user" : `Edit ${editing?.username}`}</DialogTitle>
       <DialogContent>
         <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, pt: 1 }}>
           <TextField label="Full name" value={form.username} onChange={set("username")} error={!!errors.username} helperText={errors.username} autoFocus />
           <TextField label="Email" type="email" value={form.email} onChange={set("email")} error={!!errors.email} helperText={errors.email || (!isNew && "Email cannot be changed")} disabled={!isNew} />
           <TextField label="Mobile number" value={form.phone} onChange={set("phone")} error={!!errors.phone} helperText={errors.phone} inputProps={{ inputMode: "numeric" }} InputProps={{ startAdornment: <InputAdornment position="start">+91</InputAdornment> }} />
-          <TextField select label="Role" value={form.role} onChange={set("role")} helperText={form.role === "superadmin" ? "Full access incl. amounts, admins & activity log" : "Bookings & reports · no amounts or admin tools"}>
+          <TextField select label="Role" value={form.role} onChange={set("role")} helperText={ROLE_HELP[form.role]}>
+            <MenuItem value="gate">Gate Staff</MenuItem>
             <MenuItem value="admin">Admin</MenuItem>
             <MenuItem value="superadmin">Super Admin</MenuItem>
           </TextField>
@@ -97,7 +103,7 @@ const AdminDialog = ({ open, editing, onClose, onSaved }) => {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} disabled={saving}>Cancel</Button>
-        <Button variant="contained" onClick={save} disabled={saving}>{saving ? "Saving…" : isNew ? "Create admin" : "Save changes"}</Button>
+        <Button variant="contained" onClick={save} disabled={saving}>{saving ? "Saving…" : isNew ? "Create user" : "Save changes"}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -172,7 +178,7 @@ const Admins = ({ openAdd = false }) => {
       </Stack>
     ) },
     { field: "phone", headerName: "Mobile", width: 130 },
-    { field: "role", headerName: "Role", width: 130, renderCell: ({ value }) => <Chip size="small" label={roleLabel(value)} color={value === "superadmin" ? "primary" : "default"} variant={value === "superadmin" ? "filled" : "outlined"} /> },
+    { field: "role", headerName: "Role", width: 130, renderCell: ({ value }) => <Chip size="small" label={roleLabel(value)} color={value === "superadmin" ? "primary" : value === "gate" ? "info" : "default"} variant={value === "superadmin" ? "filled" : "outlined"} /> },
     { field: "isActive", headerName: "Active", width: 100, sortable: false, renderCell: ({ row }) => {
       const self = String(row._id) === String(me?._id);
       return (
@@ -202,8 +208,8 @@ const Admins = ({ openAdd = false }) => {
     <Box>
       <PageHeader
         title="Admins & Roles"
-        subtitle="Super admins see amounts, manage admins and read the activity log. Admins handle bookings and reports."
-        actions={<Button variant="contained" startIcon={<MdAdd />} onClick={() => setDialog({ open: true, editing: null })}>Add admin</Button>}
+        subtitle="Only super admins create users, see amounts and download data. Admins handle bookings and reports. Gate staff view bookings and check in tickets."
+        actions={<Button variant="contained" startIcon={<MdAdd />} onClick={() => setDialog({ open: true, editing: null })}>Add user</Button>}
       />
 
       <Card sx={{ mb: 2, p: 2 }}>
@@ -213,6 +219,7 @@ const Admins = ({ openAdd = false }) => {
             <MenuItem value="">All roles</MenuItem>
             <MenuItem value="superadmin">Super Admin</MenuItem>
             <MenuItem value="admin">Admin</MenuItem>
+            <MenuItem value="gate">Gate Staff</MenuItem>
           </TextField>
           <TextField select label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <MenuItem value="">All</MenuItem>

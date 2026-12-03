@@ -1,4 +1,4 @@
-import { isSuperAdmin } from "../../utils/auth";
+import { DOWNLOAD_LOCKED, canDownload, isSuperAdmin } from "../../utils/auth";
 
 import React, { useEffect, useState } from "react";
 import axios from "axios";
@@ -308,12 +308,14 @@ const BookingReport = () => {
             </div>
 
             <div className="d-flex align-items-center gap-2 flex-wrap">
-              <button className="btn btn-outline-primary" onClick={downloadPDF} disabled={loading || filteredBookings.length === 0}>
-                📥 Download Report
-              </button>
-              <button className="btn btn-outline-success" onClick={downloadSummaryPDF} disabled={loading}>
-                📥 Download Summary
-              </button>
+              <span title={canDownload() ? "" : DOWNLOAD_LOCKED} className="d-inline-flex gap-2">
+                <button className="btn btn-outline-primary" onClick={downloadPDF} disabled={loading || filteredBookings.length === 0 || !canDownload()}>
+                  📥 Download Report
+                </button>
+                <button className="btn btn-outline-success" onClick={downloadSummaryPDF} disabled={loading || !canDownload()}>
+                  📥 Download Summary
+                </button>
+              </span>
               <button className="btn btn-outline-secondary" onClick={getData} disabled={loading}>
                 {loading ? (
                   <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>

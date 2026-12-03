@@ -1,6 +1,6 @@
 import { openReceipt, resendWhatsapp, WHATSAPP_STATUS } from "../../utils/receipts";
 import { FaWhatsapp } from "react-icons/fa";
-import { isSuperAdmin } from "../../utils/auth";
+import { DOWNLOAD_LOCKED, canDownload, isGate, isSuperAdmin } from "../../utils/auth";
 
 
 // import React, { useEffect, useState } from "react";
@@ -2417,8 +2417,9 @@ const PaymentStatusChip = ({ status }) => {
 const BookingStatusCell = ({ booking, updating, onChange }) => {
     const status = (booking?.status || "pending").toLowerCase();
 
-    if (status === "completed") {
-        return <Chip label="COMPLETED" size="small" color="success" />;
+    // Completed is locked; gate staff only view (they check in from Scan Ticket)
+    if (status === "completed" || isGate()) {
+        return <Chip label={status.toUpperCase()} size="small" color={{ completed: "success", cancelled: "default" }[status] || "warning"} />;
     }
 
     return (
@@ -2500,6 +2501,7 @@ const BookingDashboard = () => {
             const params = {
                 page: page + 1, // backend usually 1-based
                 limit: rowsPerPage,
+                excludeType: "Prasad", // prasad has its own counter page
                 ...extraParams,
             };
             const res = await axios.get(`${base_booking_url2}booking/viewAll`, {
@@ -2513,6 +2515,7 @@ const BookingDashboard = () => {
                 res.data ??
                 [];
             const total =
+                res.data.pagination?.totalRecords ??
                 res.data.totalBookings ??
                 res.data.totalDocs ??
                 res.data.total ??
@@ -2620,13 +2623,14 @@ const BookingDashboard = () => {
     };
 
     const handleCreateBooking = async () => {
+        if (loading) return; // a double click must not create two bookings
         setLoading(true);
         try {
             const response = await axios.post(`${base_booking_url2}booking/create`, newBooking, config);
             const createdBooking = response.data.bookingModel;
 
-            setBookings([response.data.booking, ...bookings]);
-            setTotalBookings(totalBookings + 1);
+            setBookings((prev) => [createdBooking, ...prev]);
+            setTotalBookings((n) => n + 1);
 
             setNewBooking({
                 name: "",
@@ -2683,7 +2687,7 @@ const BookingDashboard = () => {
     };
 
     const handleSearch = async () => {
-        const params = {};
+        const params = { excludeType: "Prasad" };
         if (receiptNumber) params.receipt_number = receiptNumber;
         if (date) params.date = date;
         if (paymentStatus) params.paymentStatus = paymentStatus;
@@ -2694,7 +2698,7 @@ const BookingDashboard = () => {
             setTableLoading(true);
             const response = await axios.get(`${base_booking_url2}booking/viewAll`, { params, ...config });
             setBookings(response.data.data || []);
-            setTotalBookings(response.data.totalBookings || 0);
+            setTotalBookings(response.data.pagination?.totalRecords ?? response.data.totalBookings ?? 0);
             setPage(0);
         } catch (err) {
             setBookings([]);
@@ -2736,7 +2740,7 @@ const BookingDashboard = () => {
                         Booking Dashboard
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                        Create, search, and manage abhishek bookings
+                        {isGate() ? "Search and view abhishek bookings (check in from Scan Ticket)" : "Create, search, and manage abhishek bookings"}
                     </Typography>
                 </Box>
             </Stack>
@@ -2747,7 +2751,8 @@ const BookingDashboard = () => {
                 </Alert>
             )}
 
-            {/* Create Booking */}
+            {/* Create Booking (not for gate staff) */}
+            {!isGate() && (
             <Card sx={{ mb: 3 }} elevation={2}>
                 <CardHeader
                     title="Create New Booking"
@@ -2873,6 +2878,7 @@ const BookingDashboard = () => {
                     </Box>
                 </CardContent>
             </Card>
+            )}
 
             {/* Search */}
             <Card sx={{ mb: 3 }} elevation={2}>
@@ -2980,15 +2986,19 @@ const BookingDashboard = () => {
                     title="All Bookings"
                     titleTypographyProps={{ variant: "h6", fontWeight: 600 }}
                     action={
-                        <Button
-                            variant="outlined"
-                            color="secondary"
-                            startIcon={<FaCloudDownloadAlt />}
-                            onClick={downloadExcel}
-                            disabled={bookings.length === 0}
-                        >
-                            Export Excel
-                        </Button>
+                        <Tooltip title={canDownload() ? "" : DOWNLOAD_LOCKED}>
+                            <span>
+                                <Button
+                                    variant="outlined"
+                                    color="secondary"
+                                    startIcon={<FaCloudDownloadAlt />}
+                                    onClick={downloadExcel}
+                                    disabled={bookings.length === 0 || !canDownload()}
+                                >
+                                    Export Excel
+                                </Button>
+                            </span>
+                        </Tooltip>
                     }
                 />
                 <Divider />
@@ -3074,11 +3084,13 @@ const BookingDashboard = () => {
                                                             <FaCloudDownloadAlt size={16} />
                                                         </IconButton>
                                                     </Tooltip>
-                                                    <Tooltip title="Resend WhatsApp receipt">
-                                                        <IconButton size="small" sx={{ color: "#16a34a" }} onClick={() => resendWhatsapp("booking", b?._id)}>
-                                                            <FaWhatsapp size={16} />
-                                                        </IconButton>
-                                                    </Tooltip>
+                                                    {!isGate() && (
+                                                        <Tooltip title="Resend WhatsApp receipt">
+                                                            <IconButton size="small" sx={{ color: "#16a34a" }} onClick={() => resendWhatsapp("booking", b?._id)}>
+                                                                <FaWhatsapp size={16} />
+                                                            </IconButton>
+                                                        </Tooltip>
+                                                    )}
                                                     {isSuperAdmin() && (
                                                         <Tooltip title="Delete booking">
                                                             <IconButton size="small" color="error" onClick={() => handleDelete(b?._id)}>

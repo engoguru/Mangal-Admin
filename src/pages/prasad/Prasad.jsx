@@ -1,503 +1,391 @@
-import { isSuperAdmin } from "../../utils/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-    TextField,
-    Button,
-    Table,
-    TableBody,
-    TableCell,
-    TableContainer,
-    TableHead,
-    TableRow,
-    Paper,
-    Typography,
-    Box,
-    FormControl,
-    InputLabel,
-    Select,
-    MenuItem,
-    Grid,
+  Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton,
+  InputAdornment, LinearProgress, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
-import React, { useEffect, useState } from "react";
-import axios from "axios";
-import moment from "moment";
-import { base_booking_url2 } from "../../utils/base_url";
-import * as XLSX from "xlsx";
-import { MdDelete } from "react-icons/md";
-import { FaCloudDownloadAlt } from "react-icons/fa";
-import { config } from "../../utils/axiosconfig";
+import { alpha } from "@mui/material/styles";
+import { DataGrid } from "@mui/x-data-grid";
+import { toast } from "react-hot-toast";
+import {
+  MdAdd, MdCheckCircleOutline, MdOutlineBlock, MdOutlinePrint, MdOutlineReceiptLong, MdRemove, MdSearch, MdWhatsapp,
+  MdOutlineInventory2, MdOutlineCurrencyRupee, MdOutlineTaskAlt,
+} from "react-icons/md";
+import api, { errorMessage } from "../../utils/api";
+import { getAuth } from "../../utils/auth";
+import { WHATSAPP_STATUS, resendWhatsapp } from "../../utils/receipts";
+import { PageHeader, StatCard } from "../../components/ui/DashboardKit";
+import { inr, num } from "../../components/ui/format";
 
-const InputField = ({ label, name, value, onChange, type = "text", sx }) => (
-    <TextField
-        label={label}
-        variant="outlined"
-        name={name}
-        value={value}
-        onChange={onChange}
-        type={type}
-        fullWidth
-        sx={{ marginBottom: 2, ...sx }}
-    />
-);
+/*
+  Prasad counter: the admin books prasad for a devotee and hands over a printed
+  receipt (the same A4 receipt design, titled "PRASAD RECEIPT", with a QR code).
+  If a mobile number is given the receipt is also sent on WhatsApp.
+  When the prasad is handed over, "Mark given" (or scanning the QR in Scan
+  Ticket) records it, so the same receipt cannot collect prasad twice.
+*/
+const TYPE = "Prasad";
+const RATE_KEY = "prasad:rate";
+const todayISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const EMPTY = { name: "", phone: "", quantity: 1, paymentStatus: "cash" };
 
+const STATUS_CHIP = {
+  pending: { label: "To collect", color: "warning" },
+  completed: { label: "Given", color: "success" },
+  cancelled: { label: "Cancelled", color: "default" },
+};
 
-const SelectField = ({ label, name, value, onChange, options, sx }) => (
-    <FormControl variant="outlined" fullWidth sx={{ marginBottom: 2, ...sx }}>
-        <InputLabel>{label}</InputLabel>
-        <Select name={name} value={value} onChange={onChange} label={label}>
-            {options.map((option, index) => (
-                <MenuItem key={index} value={option.value}>
-                    {option.label}
-                </MenuItem>
-            ))}
-        </Select>
-    </FormControl>
-);
+// Print the receipt without leaving the page (a hidden frame avoids pop-up blockers)
+const printReceipt = async (id) => {
+  const res = await api.get(`booking/${id}/download`, { responseType: "blob" });
+  const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  frame.src = url;
+  document.body.appendChild(frame);
+  frame.onload = () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch {
+      window.open(url, "_blank"); // browsers that cannot print a PDF frame: open it instead
+    }
+    setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60000);
+  };
+};
 
 const Prasad = () => {
+  const { isSuperAdmin, isGate } = getAuth();
+  const nameRef = useRef(null);
 
-    const [receiptNumber, setReceiptNumber] = useState("");
-    const [date, setDate] = useState("");
-    const [paymentStatus, setPaymentStatus] = useState("");
-    const [bookBy, setBookBy] = useState("");
-    const [bookings, setBookings] = useState([]);
-    const [totalBookings, setTotalBookings] = useState(0);
-    const [error, setError] = useState("");
+  // ── New booking form ──
+  const [form, setForm] = useState(EMPTY);
+  const [rate, setRate] = useState(() => localStorage.getItem(RATE_KEY) ?? "");
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [last, setLast] = useState(null);
+  const [printing, setPrinting] = useState(false);
 
-    const getTokenFromLocalStorage = JSON.parse(localStorage.getItem("user"));
-//   return getTokenFromLocalStorage?.token === undefined ? 
-    console.log(getTokenFromLocalStorage?.admin.email, '66');
+  const rateNum = Number(rate) || 0;
+  const qty = Number(form.quantity) || 0;
+  const amount = Math.round(rateNum * qty * 100) / 100;
 
+  const set = (k) => (e) => {
+    let v = e.target.value;
+    if (k === "phone") v = v.replace(/\D/g, "").slice(0, 10);
+    if (k === "quantity") v = v.replace(/\D/g, "").slice(0, 4);
+    setForm((f) => ({ ...f, [k]: v }));
+    setErrors((er) => ({ ...er, [k]: undefined }));
+  };
+  const changeRate = (e) => {
+    const v = e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").slice(0, 8);
+    setRate(v);
+    localStorage.setItem(RATE_KEY, v); // remembered on this computer for the next devotee
+    setErrors((er) => ({ ...er, rate: undefined }));
+  };
+  const step = (d) => setForm((f) => ({ ...f, quantity: Math.min(1000, Math.max(1, (Number(f.quantity) || 0) + d)) }));
 
-    const [newBooking, setNewBooking] = useState({
-        name: "",
-        persons: "",
-        bookBy: getTokenFromLocalStorage?.admin.email || "",
-        paymentStatus: "",
-    });
+  const validate = () => {
+    const e = {};
+    if (form.name.trim().length < 2) e.name = "Enter the devotee's name";
+    if (form.phone && !/^[6-9]\d{9}$/.test(form.phone)) e.phone = "10-digit mobile starting with 6–9, or leave empty";
+    if (!(qty >= 1 && qty <= 1000)) e.quantity = "1 to 1000 packets";
+    if (rate === "" || !(rateNum >= 0) || rateNum > 100000) e.rate = "Enter the price per packet (0 if free)";
+    return e;
+  };
 
+  // ── Today's list ──
+  const [date, setDate] = useState(todayISO());
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [paging, setPaging] = useState({ page: 0, pageSize: 25 });
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [busyId, setBusyId] = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(null);
 
+  useEffect(() => { const t = setTimeout(() => setQuery(search.trim()), 400); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { setPaging((p) => (p.page === 0 ? p : { ...p, page: 0 })); }, [query, date]);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const r = await api.get("booking/viewAll", {
+        params: { type: TYPE, date: date || undefined, search: query || undefined, page: paging.page + 1, limit: paging.pageSize, summary: 1 },
+      });
+      setRows(r.data.data || []);
+      setTotal(r.data.pagination?.totalRecords || 0);
+      setSummary(r.data.summary || null);
+    } catch (err) {
+      setLoadError(errorMessage(err, "Could not load prasad bookings"));
+    } finally {
+      setLoading(false);
+    }
+  }, [date, query, paging]);
 
-    const [filters, setFilters] = useState({
-        receipt_number_from: '',
-        receipt_number_to: '',
-        persons: '',
-        date_from: '',
-        date_to: ''
-    });
-    
-    const handleChangeRec = (e) => {
-        setFilters({
-            ...filters,
-            [e.target.name]: e.target.value
-        });
-    };
-    
-    const handleGenerateReport = async () => {
-        try {
-            const response = await axios.get(`${base_booking_url2}booking/analytic`, {
-                params: filters,
-                responseType: 'blob',
-                ...config
-            });
-    
-            if (response.data) {
-                const blob = new Blob([response.data], { type: 'application/pdf' });
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = 'Booking_Summary_Report.pdf';
-                link.click();
-            } else {
-                console.error("PDF data is empty");
-            }
-        } catch (error) {
-            console.error('Error generating report:', error);
-        }
-    };
+  useEffect(() => { load(); }, [load]);
 
+  // ── Actions ──
+  const print = async (id) => {
+    setPrinting(true);
+    try {
+      await printReceipt(id);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not open the receipt"));
+    } finally {
+      setPrinting(false);
+    }
+  };
 
+  const submit = async (e) => {
+    e.preventDefault();
+    if (saving) return; // a double click must not book twice
+    const er = validate();
+    setErrors(er);
+    if (Object.keys(er).length) return;
+    setSaving(true);
+    try {
+      const r = await api.post("booking/create", {
+        abhishek_type: TYPE,
+        name: form.name.trim(),
+        phone: form.phone || undefined,
+        quantity: qty,
+        amount,
+        paymentStatus: form.paymentStatus,
+      });
+      const booking = r.data.bookingModel;
+      setLast(booking);
+      toast.success(`Receipt ${booking.receipt_number} created`);
+      setForm((f) => ({ ...EMPTY, paymentStatus: f.paymentStatus }));
+      setErrors({});
+      nameRef.current?.focus();
+      if (date === todayISO()) load();
+      else setDate(todayISO());
+      print(booking._id);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not create the booking"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
+  const setStatus = async (row, status) => {
+    setBusyId(row._id);
+    try {
+      await api.patch(`qr/verify/booking/${row._id}`, { status });
+      toast.success(status === "completed" ? `Prasad given · ${row.receipt_number}` : `${row.receipt_number} cancelled`);
+      setLast((l) => (l && l._id === row._id ? { ...l, status } : l)); // keep the "Last receipt" card in step
+      load();
+      return true;
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not update"));
+      load();
+      return false;
+    } finally {
+      setBusyId(null);
+      setConfirmCancel(null);
+    }
+  };
 
-    useEffect(() => {
-        const fetchBookings = async () => {
-            try {
-                const response = await axios.get(`${base_booking_url2}booking/viewAll`, config);
-                setBookings(response.data.data || response.data.bookings || []);
-                setTotalBookings(response.data.totalBookings || response.data.total || 0);
-            } catch (err) {
-                setError(err.response?.data?.message || "Error fetching bookings");
-            }
-        };
-        fetchBookings();
-}, []);
+  const columns = [
+    { field: "receipt_number", headerName: "Receipt", width: 120, renderCell: ({ value }) => <Typography variant="body2" fontWeight={700} color="primary">{value}</Typography> },
+    { field: "createdAt", headerName: "Time", width: 90, valueFormatter: (value) => (value ? new Date(value).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }) : "") },
+    { field: "name", headerName: "Devotee", flex: 1, minWidth: 160 },
+    { field: "quantity", headerName: "Packets", width: 90, align: "center", headerAlign: "center", valueGetter: (value) => value ?? 1 },
+    { field: "amount", headerName: "Amount", width: 100, valueFormatter: (value) => inr(value) },
+    { field: "paymentStatus", headerName: "Paid by", width: 95, renderCell: ({ value }) => <Chip size="small" variant="outlined" label={value === "online" ? "Online" : "Cash"} /> },
+    { field: "phone", headerName: "WhatsApp", width: 150, sortable: false, renderCell: ({ row }) => {
+      if (!row.phone) return <Typography variant="caption" color="text.secondary">No number</Typography>;
+      const w = WHATSAPP_STATUS[row.whatsappStatus];
+      return (
+        <Tooltip title={row.whatsappError || `+91 ${row.phone}`}>
+          <Chip size="small" label={w?.label || "—"} color={w?.color === "processing" ? "info" : w?.color === "error" ? "error" : w?.color === "success" ? "success" : "default"} variant="outlined" />
+        </Tooltip>
+      );
+    } },
+    { field: "status", headerName: "Prasad", width: 115, renderCell: ({ value }) => { const s = STATUS_CHIP[value] || STATUS_CHIP.pending; return <Chip size="small" label={s.label} color={s.color} />; } },
+    { field: "actions", headerName: "", width: 170, sortable: false, align: "right", renderCell: ({ row }) => {
+      const busy = busyId === row._id;
+      const open = (row.status || "pending") === "pending";
+      return (
+        <Stack direction="row" spacing={0.25}>
+          <Tooltip title="Mark prasad given"><span><IconButton size="small" color="success" aria-label="Mark prasad given" disabled={!open || busy} onClick={() => setStatus(row, "completed")}><MdCheckCircleOutline /></IconButton></span></Tooltip>
+          <Tooltip title="Print receipt"><span><IconButton size="small" aria-label="Print receipt" disabled={printing} onClick={() => print(row._id)}><MdOutlinePrint /></IconButton></span></Tooltip>
+          {!isGate && <Tooltip title={row.phone ? "Send WhatsApp receipt again" : "No mobile number"}><span><IconButton size="small" aria-label="Send WhatsApp receipt again" disabled={!row.phone} onClick={async () => { if (await resendWhatsapp("booking", row._id)) load(); }}><MdWhatsapp /></IconButton></span></Tooltip>}
+          {!isGate && <Tooltip title="Cancel receipt"><span><IconButton size="small" color="error" aria-label="Cancel receipt" disabled={!open || busy} onClick={() => setConfirmCancel(row)}><MdOutlineBlock /></IconButton></span></Tooltip>}
+        </Stack>
+      );
+    } },
+  ];
 
-    const handleDelete = async (id) => {
-        try {
-            await axios.delete(`${base_booking_url2}booking/${id}`, config);
-            setBookings(bookings.filter((booking) => booking._id !== id));
-            setTotalBookings(totalBookings - 1);
-            window.location.reload();  // This will reload the page
-        } catch (err) {
-            setError(err.response?.data?.message || "Failed to delete booking!");
-        }
-    };
-
-    const downloadBookingPDF = async (id) => {
-        try {
-            const response = await axios.get(`${base_booking_url2}booking/${id}/download`, {
-                responseType: "blob",
-            });
-            const url = window.URL.createObjectURL(new Blob([response.data]));
-            const link = document.createElement("a");
-            link.href = url;
-            link.setAttribute("download", `${id}_Prasad.pdf`);
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-        } catch (err) {
-            setError(err.response?.data?.message || "Failed to download booking!");
-        }
-    };
-
-    const downloadExcel = () => {
-        const data = bookings.map((booking) => ({
-            "Receipt Number": booking.receipt_number,
-            "Serial Number": booking.serial_number,
-            Name: booking.name,
-            Persons: booking.persons,
-            "Payment Status": booking.paymentStatus,
-            "Created At": moment(booking.createdAt).format("YYYY-MM-DD HH:mm"),
-        }));
-        const ws = XLSX.utils.json_to_sheet(data);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "Bookings");
-        XLSX.writeFile(wb, "Bookings_Data.xlsx");
-    };
-
-    const handleCreateBooking = async () => {
-        try {
-          // Step 1: Create the booking
-          const response = await axios.post(`${base_booking_url2}booking/create`, newBooking, config);
-          const createdBooking = response.data.booking;
-      
-          // Update booking state
-          setBookings([response.data.booking, ...bookings]);
-          setTotalBookings(totalBookings + 1);
-      
-          // Reset the newBooking state
-          setNewBooking({
-            receipt_number: "",
-            serial_number: "",
-            name: "",
-            persons: "",
-            bookBy: getTokenFromLocalStorage?.admin.email || "", // Reset with default authState.email,
-            paymentStatus: "",
-          });
-      
-          // Clear any existing errors
-          setError("");
-      
-          // Step 2: Fetch the PDF
-          const pdfResponse = await axios.get(`${base_booking_url2}booking/${createdBooking._id}/download`, {
-            responseType: "blob",
-          });
-      
-          // Create a blob from the fetched PDF data
-          const blob = new Blob([pdfResponse.data], { type: "application/pdf" });
-          const url = URL.createObjectURL(blob);
-      
-          // Step 3: Open the PDF in a new tab and initiate the print dialog
-          const pdfWindow = window.open(url);
-          if (pdfWindow) {
-            pdfWindow.onload = () => {
-              // Ensure content fits on one page
-              pdfWindow.document.body.style.transform = 'scale(0.85)';  // Adjust scale as necessary
-              pdfWindow.document.body.style.transformOrigin = 'top left';
-              pdfWindow.document.body.style.margin = '0';  // Remove margins to fit content
-      
-              // Apply print styles
-              const style = pdfWindow.document.createElement("style");
-              style.innerHTML = `
-                @page {
-                  size: A4;
-                  margin: 0;  // No margin for print
-                }
-                body {
-                  width: 100%;
-                  height: 100%;
-                  overflow: hidden;
-                  font-size: 10pt;  // Adjust font size for print
-                }
-              `;
-              pdfWindow.document.head.appendChild(style);
-      
-              // Trigger the print dialog
-              pdfWindow.print();
-            };
-          }
-        } catch (err) {
-          setError(err.response?.data?.message || "Failed to create booking!");
-        }
-      };
-
-    const handleSearch = async () => {
-        const params = {};
-        if (receiptNumber) params.receipt_number = receiptNumber;
-        if (date) params.date = date;
-        if (paymentStatus) params.paymentStatus = paymentStatus;
-        if (bookBy) params.bookBy = bookBy;
-
-        try {
-            setError("");
-            const response = await axios.get(`${base_booking_url2}booking/viewAll`, { params, ...config });
-            setBookings(response.data.data || response.data.bookings || []);
-            setTotalBookings(response.data.totalBookings || response.data.total || 0);
-        } catch (err) {
-            setBookings([]);
-            setTotalBookings(0);
-            setError(err.response?.data?.message || "Search failed!");
-        }
-    };
-
-    const handleInputChange = (e) => {
-        const { name, value } = e.target;
-        setNewBooking((prev) => ({ ...prev, [name]: value }));
-    };
-
-    // Calculate Grand Total
-    const totalAmount = bookings.reduce((sum, booking) => sum + parseFloat(booking.amount || 0), 0);
+  const isToday = date === todayISO();
 
   return (
-    <>
-        <Box sx={{ padding: 2, backgroundColor: "#f4f4f4", borderRadius: 2 }}>
-            <Typography variant="h6">Generate Receipt Summary Report</Typography>
-            <Grid container spacing={2}>
-                <Grid item xs={12} sm={4}>
-                    <InputField
-                        label="Receipt Number From"
-                        name="receipt_number_from"
-                        value={filters.receipt_number_from}
-                        onChange={handleChangeRec}
-                    />
-                </Grid>
-                <Grid item xs={12} sm={4}>
-                    <InputField
-                        label="Receipt Number To"
-                        name="receipt_number_to"
-                        value={filters.receipt_number_to}
-                        onChange={handleChangeRec}
-                    />
-                </Grid>
-                <Grid item xs={12} sm={4}>
-                    <InputField
-                        label="Number Of Persons"
-                        name="persons"
-                        value={filters.persons}
-                        onChange={handleChangeRec}
-                    />
-                </Grid>
-                <Grid item xs={12} sm={4}>
-                    <InputField
-                        label="Date From"
-                        type="date"
-                        name="date_from"
-                        value={filters.date_from}
-                        onChange={handleChangeRec}
-                    />
-                </Grid>
-                <Grid item xs={12} sm={4}>
-                    <InputField
-                        label="Date To"
-                        type="date"
-                        name="date_to"
-                        value={filters.date_to}
-                        onChange={handleChangeRec}
-                    />
-                </Grid>
-            </Grid>
-            <Button variant="contained" color="primary" onClick={handleGenerateReport}>
-                Generate Report
-            </Button>
+    <Box>
+      <PageHeader
+        title="Prasad Counter"
+        subtitle={isGate ? "Check a devotee's prasad receipt and mark it given when handed over." : "Book prasad, print the receipt for the devotee, and mark it given when handed over."}
+      />
+
+      {!isGate && (
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.25fr) minmax(0, 1fr)" }, mb: 2 }}>
+        {/* ── Form ── */}
+        <Card component="form" onSubmit={submit} noValidate>
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>New prasad receipt</Typography>
+            <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+              <TextField
+                label="Devotee name" value={form.name} onChange={set("name")} inputRef={nameRef} autoFocus required
+                error={!!errors.name} helperText={errors.name} inputProps={{ maxLength: 100 }}
+              />
+              <TextField
+                label="Mobile (optional)" value={form.phone} onChange={set("phone")}
+                error={!!errors.phone} helperText={errors.phone || "Receipt is also sent on WhatsApp"}
+                inputProps={{ inputMode: "numeric" }} InputProps={{ startAdornment: <InputAdornment position="start">+91</InputAdornment> }}
+              />
+              <TextField
+                label="Packets" value={form.quantity} onChange={set("quantity")} required
+                error={!!errors.quantity} helperText={errors.quantity}
+                inputProps={{ inputMode: "numeric", style: { textAlign: "center", fontWeight: 700 } }}
+                InputProps={{
+                  startAdornment: <InputAdornment position="start"><IconButton size="small" aria-label="One packet less" onClick={() => step(-1)} disabled={qty <= 1}><MdRemove /></IconButton></InputAdornment>,
+                  endAdornment: <InputAdornment position="end"><IconButton size="small" aria-label="One packet more" onClick={() => step(1)}><MdAdd /></IconButton></InputAdornment>,
+                }}
+              />
+              <TextField
+                label="Price per packet" value={rate} onChange={changeRate} required
+                error={!!errors.rate} helperText={errors.rate || "Remembered on this computer"}
+                inputProps={{ inputMode: "decimal" }} InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+              />
+              <Box sx={{ gridColumn: { sm: "1 / -1" } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.75 }}>Payment</Typography>
+                <ToggleButtonGroup
+                  exclusive size="small" color="primary" value={form.paymentStatus}
+                  onChange={(_, v) => v && setForm((f) => ({ ...f, paymentStatus: v }))}
+                >
+                  <ToggleButton value="cash" sx={{ px: 3 }}>Cash</ToggleButton>
+                  <ToggleButton value="online" sx={{ px: 3 }}>Online / UPI</ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+            </Box>
+
+            <Stack
+              direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between"
+              sx={{ mt: 3, p: 2, borderRadius: 3, bgcolor: (t) => alpha(t.palette.primary.main, 0.05), border: (t) => `1px solid ${alpha(t.palette.primary.main, 0.15)}` }}
+            >
+              <Box>
+                <Typography variant="caption" color="text.secondary">Total · {num(qty)} × {inr(rateNum)}</Typography>
+                <Typography variant="h4" color="primary" sx={{ lineHeight: 1.1 }}>{inr(amount)}</Typography>
+              </Box>
+              <Button type="submit" variant="contained" size="large" disabled={saving} startIcon={<MdOutlineReceiptLong />} sx={{ px: 4, py: 1.5 }}>
+                {saving ? "Booking…" : "Book & print receipt"}
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        {/* ── Last receipt ── */}
+        <Card>
+          <CardContent sx={{ p: { xs: 2, sm: 3 }, height: "100%", display: "flex", flexDirection: "column" }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>Last receipt</Typography>
+            {last ? (
+              <>
+                <Stack spacing={1.25} sx={{ flex: 1 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center">
+                    <Typography variant="h5" color="primary" fontWeight={800}>{last.receipt_number}</Typography>
+                    <Chip size="small" {...(STATUS_CHIP[last.status] || STATUS_CHIP.pending)} />
+                  </Stack>
+                  {[
+                    ["Devotee", last.name],
+                    ["Packets", num(last.quantity ?? 1)],
+                    ["Amount", `${inr(last.amount)} · ${last.paymentStatus === "online" ? "Online" : "Cash"}`],
+                    ["WhatsApp", last.phone ? `+91 ${last.phone}` : "Not sent (no number)"],
+                    ["Serial today", `#${last.serial_number}`],
+                  ].map(([k, v]) => (
+                    <Stack key={k} direction="row" justifyContent="space-between" spacing={2}>
+                      <Typography variant="body2" color="text.secondary">{k}</Typography>
+                      <Typography variant="body2" fontWeight={600} textAlign="right">{v}</Typography>
+                    </Stack>
+                  ))}
+                </Stack>
+                <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
+                  <Button variant="outlined" startIcon={<MdOutlinePrint />} disabled={printing} onClick={() => print(last._id)} fullWidth>
+                    {printing ? "Opening…" : "Print again"}
+                  </Button>
+                  <Button variant="outlined" color="success" startIcon={<MdOutlineTaskAlt />} disabled={busyId === last._id || (last.status || "pending") !== "pending"} onClick={() => setStatus(last, "completed")} fullWidth>
+                    {last.status === "completed" ? "Given" : "Mark given"}
+                  </Button>
+                </Stack>
+              </>
+            ) : (
+              <Stack spacing={1.5} sx={{ color: "text.secondary", flex: 1, justifyContent: "center" }}>
+                <Typography variant="body2">1. Enter the devotee&apos;s name, packets and payment.</Typography>
+                <Typography variant="body2">2. <b>Book &amp; print receipt</b> — the printer dialog opens. Hand the receipt to the devotee.</Typography>
+                <Typography variant="body2">3. When prasad is handed over, press <b>Mark given</b> or scan the receipt&apos;s QR in <b>Scan Ticket</b>. A receipt can collect prasad only once.</Typography>
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      </Box>
+
+      )}
+
+      {/* ── Day totals ── */}
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" }, mb: 2 }}>
+        <StatCard label={isToday ? "Receipts today" : "Receipts"} value={num(summary?.count)} sub={`${num(summary?.given)} given`} icon={<MdOutlineReceiptLong />} loading={loading && !summary} />
+        <StatCard label="Packets" value={num(summary?.packets)} sub="excluding cancelled" icon={<MdOutlineInventory2 />} color="#d97706" loading={loading && !summary} />
+        <StatCard label="Amount" value={inr(summary?.amount)} sub="excluding cancelled" icon={<MdOutlineCurrencyRupee />} color="#0d9488" loading={loading && !summary} locked={!isSuperAdmin} />
+      </Box>
+
+      {/* ── List ── */}
+      <Card sx={{ mb: 2, p: 2 }}>
+        <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", sm: "2fr 1fr" } }}>
+          <TextField
+            placeholder="Search receipt no., name or mobile" value={search} onChange={(e) => setSearch(e.target.value)}
+            InputProps={{ startAdornment: <InputAdornment position="start"><MdSearch /></InputAdornment> }}
+          />
+          <TextField type="date" label="Date" value={date} onChange={(e) => setDate(e.target.value)} InputLabelProps={{ shrink: true }} inputProps={{ max: todayISO() }} helperText={date ? "" : "All dates"} />
         </Box>
+      </Card>
 
-        <Box sx={{ padding: 4 }}>
-                    <Typography variant="h4" sx={{ marginBottom: 2 }}>
-                        Prasad Booking
-                    </Typography>
-        
-        
-        
-                   {/* Create Booking Form */}
-                    <Grid container spacing={2} sx={{ marginBottom: 4, backgroundColor: "white", padding: 3, borderRadius: 2 }}>
-                    {["name", "persons"].map((field) => (
-                    <Grid item xs={12} sm={6} md={4} key={field}>
-           
-                
-                        <InputField
-                            label={field.replace(/_/g, " ").toUpperCase()}
-                            name={field}
-                            value={newBooking[field]}
-                            onChange={handleInputChange}
-                        />
-                
-                    
-                    
-                    </Grid>
-                    
-                    ))}
-            
-        
-                        <Grid item xs={12} sm={6} md={4}>
-                            <SelectField
-                                label="Payment Status"
-                                name="paymentStatus"
-                                value={newBooking.paymentStatus}
-                                onChange={handleInputChange}
-                                options={[
-                                    { value: "online", label: "Online" },
-                                    { value: "cash", label: "Cash" },
-                                ]}
-                            />
-                        </Grid>
-                        
-                        
-        
-                        <InputField
-                            name="bookBy"
-                            value={getTokenFromLocalStorage?.admin.email}
-                            //   onChange={handleInputChange}
-                            fullWidth
-                            />
-        
-        
-                        
-                        <Grid item xs={12}>
-                            <Button variant="contained" color="primary" onClick={handleCreateBooking}>
-                                Create Booking
-                            </Button>
-                        </Grid>
-                    </Grid>
-        
-        
-                    {/* Search Controls */}
-                    <Typography variant="h6">Search Bookings</Typography>
-                    <Grid container spacing={2} sx={{ marginBottom: 4 }}>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <InputField label="Receipt Number" value={receiptNumber} onChange={(e) => setReceiptNumber(e.target.value)} />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <Button variant="contained" color="primary" onClick={handleSearch}>
-                                Search
-                            </Button>
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <InputField
-                                label="Select Date"
-                                type="date"
-                                value={date}
-                                onChange={(e) => setDate(e.target.value)}
-                                InputLabelProps={{ shrink: true }}
-                            />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <Button variant="contained" color="secondary" onClick={handleSearch}>
-                                Get Daily Bookings
-                            </Button>
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <InputField
-                                label="Book By"
-                                type="text"
-                                value={bookBy}
-                                onChange={(e) => setBookBy(e.target.value)}
-                                InputLabelProps={{ shrink: true }}
-                            />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <Button variant="contained" color="secondary" onClick={handleSearch}>
-                                Book By
-                            </Button>
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <SelectField
-                                label="Payment Status"
-                                value={paymentStatus}
-                                onChange={(e) => setPaymentStatus(e.target.value)}
-                                options={[
-                                    { value: "", label: "Select Status" },
-                                    { value: "online", label: "Online" },
-                                    { value: "cash", label: "Cash" },
-                                ]}
-                            />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                            <Button variant="contained" color="primary" onClick={handleSearch}>
-                                Search by Status
-                            </Button>
-                        </Grid>
-                    </Grid>
-        
-                    {/* Error Message */}
-                    {error && <Typography color="error">{error}</Typography>}
-        
-                      {/* Display Total Bookings and Amount */}
-                      <Box sx={{ marginBottom: 4, display: "flex", justifyContent: "space-between" }}>
-                        <Typography variant="h6">
-                            Total Bookings: {bookings.length}
-                        </Typography>
-                        {isSuperAdmin() && (<Typography variant="h6">
-                            Grand Total Amount: ₹{totalAmount.toLocaleString()}
-                        </Typography>)}
-                    </Box>
-        
-                     {/* Download Excel */}
-                     <Button variant="contained" color="secondary" startIcon={<FaCloudDownloadAlt />} onClick={downloadExcel}>
-                        Download All Bookings as Excel
-                    </Button>
-        
-                    {/* Booking List */}
-                    <Box sx={{ marginBottom: 2 }}>
-                        <TableContainer component={Paper}>
-                        <Table>
-                            <TableHead>
-                                <TableRow>
-                                    {["Receipt Number", "Serial Number", "Book By", "Name", "Number Of Persons", "Amount", "Payment Status", "Created At", "Actions"].map((header) => (
-                                        <TableCell key={header}>{header}</TableCell>
-                                    ))}
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {bookings.map((booking) => (
-                                    <TableRow key={booking._id}>
-                                        <TableCell>{booking.receipt_number}</TableCell>
-                                        <TableCell>{booking.serial_number}</TableCell>
-                                        <TableCell>{booking.bookBy}</TableCell>
-                                        <TableCell>{booking.name}</TableCell>
-                                        <TableCell>{booking.persons}</TableCell>
-                                        <TableCell>{booking.amount}</TableCell>
-                                        <TableCell>{booking.paymentStatus}</TableCell>
-                                        <TableCell>{moment(booking.createdAt).format("YYYY-MM-DD HH:mm")}</TableCell>
-                                        <TableCell className="d-flex gap-3">
-                                           
-                                            <FaCloudDownloadAlt onClick={() => downloadBookingPDF(booking._id)} style={{ cursor:"pointer", fontSize: "23px", color:"blue" }}/>
-        
-                                           {/* <button>
-                                            Whatsapp
-                                           </button> */}
-        
-                                            <MdDelete onClick={() => handleDelete(booking._id)} style={{ cursor:"pointer", fontSize:"23px", color: "red" }} />
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </TableContainer>
-                    </Box>
-        
-                   
-                </Box>
-    </>
-  )
-}
+      {loadError && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={load}>Retry</Button>}>{loadError}</Alert>}
 
-export default Prasad
+      <Card>
+        {loading && <LinearProgress />}
+        <DataGrid
+          rows={rows}
+          columns={columns}
+          getRowId={(r) => r._id}
+          rowCount={total}
+          paginationMode="server"
+          paginationModel={paging}
+          onPaginationModelChange={setPaging}
+          pageSizeOptions={[25, 50, 100]}
+          loading={loading}
+          disableColumnMenu
+          disableRowSelectionOnClick
+          autoHeight
+          getRowClassName={({ row }) => (row.status === "cancelled" ? "row-cancelled" : "")}
+          sx={{ border: 0, "& .MuiDataGrid-columnHeaders": { bgcolor: alpha("#991b1b", 0.04) }, "& .MuiDataGrid-cell": { display: "flex", alignItems: "center" }, "& .row-cancelled": { opacity: 0.5, textDecoration: "line-through" } }}
+          localeText={{ noRowsLabel: isToday ? "No prasad booked today yet" : "No prasad bookings for this date" }}
+        />
+      </Card>
+
+      <Dialog open={!!confirmCancel} onClose={() => setConfirmCancel(null)} PaperProps={{ sx: { borderRadius: 4 } }}>
+        <DialogTitle sx={{ fontWeight: 700 }}>Cancel {confirmCancel?.receipt_number}?</DialogTitle>
+        <DialogContent>
+          <Typography>The receipt can no longer be used to collect prasad. Return the money to the devotee if it was paid.</Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setConfirmCancel(null)}>Keep</Button>
+          <Button color="error" variant="contained" disabled={busyId === confirmCancel?._id} onClick={() => setStatus(confirmCancel, "cancelled")}>Cancel receipt</Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+};
+
+export default Prasad;

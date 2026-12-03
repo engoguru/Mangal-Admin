@@ -1,4 +1,4 @@
-import { isSuperAdmin } from "../../utils/auth";
+import { DOWNLOAD_LOCKED, canDownload, isSuperAdmin } from "../../utils/auth";
 
 import React, { useEffect, useState } from "react";
 import moment from "moment";
@@ -412,12 +412,15 @@ const UserwiseReport = () => {
                   <span className="badge bg-secondary-subtle text-secondary">
                     {day.users.length} users
                   </span>
-                  <button
-                    className="btn btn-outline-success btn-sm"
-                    onClick={() => downloadPDF(day)}
-                  >
-                    📥 Download PDF
-                  </button>
+                  <span title={canDownload() ? "" : DOWNLOAD_LOCKED}>
+                    <button
+                      className="btn btn-outline-success btn-sm"
+                      onClick={() => downloadPDF(day)}
+                      disabled={!canDownload()}
+                    >
+                      📥 Download PDF
+                    </button>
+                  </span>
                 </div>
               </div>
 

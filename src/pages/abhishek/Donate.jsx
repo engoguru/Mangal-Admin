@@ -1,5 +1,5 @@
 import { openReceipt } from "../../utils/receipts";
-import { isSuperAdmin } from "../../utils/auth";
+import { DOWNLOAD_LOCKED, canDownload, isSuperAdmin } from "../../utils/auth";
 
 import { useEffect, useState } from "react";
 import {
@@ -350,14 +350,16 @@ const Donate = () => {
           </Text>
         </Col>
         <Col>
-          <Button
-            type="primary"
-            icon={<FileExcelOutlined />}
-            onClick={downloadExcel}
-            disabled={!donateState?.data?.length}
-          >
-            Export Excel
-          </Button>
+          <Tooltip title={canDownload() ? "" : DOWNLOAD_LOCKED}>
+            <Button
+              type="primary"
+              icon={<FileExcelOutlined />}
+              onClick={downloadExcel}
+              disabled={!donateState?.data?.length || !canDownload()}
+            >
+              Export Excel
+            </Button>
+          </Tooltip>
         </Col>
       </Row>
 

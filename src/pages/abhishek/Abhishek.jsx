@@ -2,7 +2,7 @@ import PropTypes from "prop-types";
 import { openReceipt, resendWhatsapp, WHATSAPP_STATUS } from "../../utils/receipts";
 import { MdPrint } from "react-icons/md";
 import { FaWhatsapp } from "react-icons/fa";
-import { isSuperAdmin } from "../../utils/auth";
+import { DOWNLOAD_LOCKED, canDownload, isGate, isSuperAdmin } from "../../utils/auth";
 
 // import {
 //   Table,
@@ -788,9 +788,9 @@ const Abhishek = ({ fixedType = "", title = "Abhishek Dashboard" }) => {
       render: (_, record) => {
         const status = (record.status || "pending").toLowerCase();
 
-        // Completed: locked
-        if (status === "completed") {
-          return <Tag color="success">COMPLETED</Tag>;
+        // Completed: locked · gate staff: view only (they check in from Scan Ticket)
+        if (status === "completed" || isGate()) {
+          return <Tag color={{ completed: "success", cancelled: "default" }[status] || "warning"}>{status.toUpperCase()}</Tag>;
         }
 
         return (
@@ -841,13 +841,15 @@ const Abhishek = ({ fixedType = "", title = "Abhishek Dashboard" }) => {
           <Tooltip title="A4 receipt (print / save)">
             <Button type="text" icon={<MdPrint size={18} />} onClick={() => openReceipt("abhishek", record._id)} />
           </Tooltip>
-          <Tooltip title="Resend WhatsApp receipt">
-            <Button
-              type="text"
-              icon={<FaWhatsapp size={17} color="#16a34a" />}
-              onClick={async () => { if (await resendWhatsapp("abhishek", record._id)) fetchList(); }}
-            />
-          </Tooltip>
+          {!isGate() && (
+            <Tooltip title="Resend WhatsApp receipt">
+              <Button
+                type="text"
+                icon={<FaWhatsapp size={17} color="#16a34a" />}
+                onClick={async () => { if (await resendWhatsapp("abhishek", record._id)) fetchList(); }}
+              />
+            </Tooltip>
+          )}
           {isSuperAdmin() && (
             <Tooltip title="Delete">
               <Button
@@ -936,14 +938,16 @@ const Abhishek = ({ fixedType = "", title = "Abhishek Dashboard" }) => {
           <Text type="secondary">Bookings, collections and monthly trends</Text>
         </Col>
         <Col>
-          <Button
-            type="primary"
-            icon={<FileExcelOutlined />}
-            onClick={downloadExcel}
-            disabled={!data.length}
-          >
-            Export Excel
-          </Button>
+          <Tooltip title={canDownload() ? "" : DOWNLOAD_LOCKED}>
+            <Button
+              type="primary"
+              icon={<FileExcelOutlined />}
+              onClick={downloadExcel}
+              disabled={!data.length || !canDownload()}
+            >
+              Export Excel
+            </Button>
+          </Tooltip>
         </Col>
       </Row>
 

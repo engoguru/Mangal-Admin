@@ -4315,6 +4315,7 @@ import axios from "axios";
 
 import { base_booking_url2 } from "../../utils/base_url";
 import { config } from "../../utils/axiosconfig";
+import { isGate } from "../../utils/auth";
 
 /* ---------------- helpers ---------------- */
 
@@ -4620,10 +4621,11 @@ function ScannerMain() {
     // Nothing to change
     if (!selectedStatus || selectedStatus === current) return;
 
-    // Visit date is not today -> popup first, update only after authority confirms
-    if (!force && !isVisitToday(booking)) {
+    // Visit date is not today -> popup first, update only after authority confirms.
+    // Gate staff cannot override (the server refuses it too).
+    if ((!force || isGate()) && !isVisitToday(booking)) {
       setAuthorityMessage(NOT_TODAY_MESSAGE);
-      setAuthorityConfirmable(true);
+      setAuthorityConfirmable(!isGate());
       setShowAuthorityModal(true);
       return;
     }
@@ -5139,7 +5141,7 @@ function ScannerMain() {
                   Close
                 </button>
 
-                {authorityConfirmable && (
+                {authorityConfirmable && !isGate() && (
                   <button
                     className="btn btn-warning"
                     onClick={() => updateBooking(true)}

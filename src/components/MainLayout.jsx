@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import PropTypes from "prop-types";
 import {
   AppBar, Avatar, Box, Chip, Collapse, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon,
   ListItemText, ListSubheader, Menu, MenuItem, Stack, Toolbar, Tooltip, Typography, useMediaQuery,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
-import { MdOutlineArticle, MdOutlineEvent, MdOutlinePhotoLibrary, MdOutlineVolunteerActivism } from "react-icons/md";
+import { MdOutlineArticle, MdOutlineEvent, MdOutlineFastfood, MdOutlinePhotoLibrary, MdOutlineVolunteerActivism } from "react-icons/md";
 import { MdDashboard, MdMenu, MdMenuOpen, MdKeyboardArrowDown, MdOutlineLiveTv, MdTempleHindu, MdLogout, MdHistory, MdAdminPanelSettings, MdOutlineMail, MdVolunteerActivism, MdQrCodeScanner, MdPointOfSale, MdOutlineAssessment, MdPeopleOutline, MdOutlineFactCheck } from "react-icons/md";
 import api from "../utils/api";
-import { getAuth, roleLabel } from "../utils/auth";
+import { GATE_PAGES, getAuth, roleLabel } from "../utils/auth";
 
 const FULL = 276;
 const RAIL = 76;
@@ -36,6 +36,7 @@ const NAV = [
       },
       { key: "donate", label: "Donations", icon: <MdVolunteerActivism /> },
       { key: "temple-booking", label: "Offline Booking", icon: <MdPointOfSale /> },
+      { key: "offline-prasad", label: "Prasad Counter", icon: <MdOutlineFastfood /> },
       { key: "scan-ticket", label: "Scan Ticket", icon: <MdQrCodeScanner /> },
     ],
   },
@@ -74,13 +75,16 @@ const NAV = [
 ];
 
 // Pages reachable only from inside other pages still get a title
-const EXTRA_TITLES = { "add-admins": "Admins & Roles", "offline-prasad": "Prasad" };
+const EXTRA_TITLES = { "add-admins": "Admins & Roles" };
 
 const initials = (name = "") => name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "A";
 
-const NavContent = ({ rail, activeKey, onGo, isSuper }) => {
+const NavContent = ({ rail, activeKey, onGo, isSuper, isGate }) => {
   const [open, setOpen] = useState({});
-  const sections = NAV.filter((s) => !s.super || isSuper);
+  // Gate staff see only the screens they may open
+  const sections = NAV.filter((s) => !s.super || isSuper)
+    .map((s) => (isGate ? { ...s, items: s.items.filter((it) => GATE_PAGES.includes(it.key) || it.children?.some((c) => GATE_PAGES.includes(c.key))) } : s))
+    .filter((s) => s.items.length);
 
   useEffect(() => {
     sections.forEach((s) => s.items.forEach((it) => {
@@ -178,7 +182,7 @@ const NavContent = ({ rail, activeKey, onGo, isSuper }) => {
   );
 };
 
-NavContent.propTypes = { rail: PropTypes.bool, activeKey: PropTypes.string, onGo: PropTypes.func, isSuper: PropTypes.bool };
+NavContent.propTypes = { rail: PropTypes.bool, activeKey: PropTypes.string, onGo: PropTypes.func, isSuper: PropTypes.bool, isGate: PropTypes.bool };
 
 const MainLayout = () => {
   const theme = useTheme();
@@ -188,7 +192,7 @@ const MainLayout = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuEl, setMenuEl] = useState(null);
-  const { user, role, isSuperAdmin } = getAuth();
+  const { user, role, isSuperAdmin, isGate } = getAuth();
 
   const activeKey = location.pathname.replace(/^\/admin\/?/, "").replace(/\/$/, "");
   const title = useMemo(() => {
@@ -217,11 +221,11 @@ const MainLayout = () => {
     <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
       {desktop ? (
         <Drawer variant="permanent" sx={{ width, flexShrink: 0, transition: "width .25s", "& .MuiDrawer-paper": { width, border: 0, transition: "width .25s", overflowX: "hidden" } }}>
-          <NavContent rail={collapsed} activeKey={activeKey} onGo={go} isSuper={isSuperAdmin} />
+          <NavContent rail={collapsed} activeKey={activeKey} onGo={go} isSuper={isSuperAdmin} isGate={isGate} />
         </Drawer>
       ) : (
         <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} ModalProps={{ keepMounted: true }} sx={{ "& .MuiDrawer-paper": { width: FULL, border: 0 } }}>
-          <NavContent activeKey={activeKey} onGo={go} isSuper={isSuperAdmin} />
+          <NavContent activeKey={activeKey} onGo={go} isSuper={isSuperAdmin} isGate={isGate} />
         </Drawer>
       )}
 
@@ -256,7 +260,7 @@ const MainLayout = () => {
         </AppBar>
 
         <Box component="main" sx={{ flex: 1, p: { xs: 1.5, sm: 2.5, lg: 3 }, minWidth: 0 }}>
-          <Outlet />
+          {isGate && !GATE_PAGES.includes(activeKey) ? <Navigate to="/admin/scan-ticket" replace /> : <Outlet />}
         </Box>
       </Box>
     </Box>
